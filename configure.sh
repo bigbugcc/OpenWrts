@@ -67,6 +67,25 @@ grep -q '70-rootpt-resize' package/base-files/files/etc/sysupgrade.conf 2>/dev/n
 	echo -e '/etc/uci-defaults/70-rootpt-resize\n/etc/uci-defaults/80-rootfs-resize' \
 	>> package/base-files/files/etc/sysupgrade.conf
 
+# 运行时 opkg 软件源。lede 默认写的是 24.10.5，这里改到仍使用 opkg 的 24.10.8。
+# 25.12 起官方源改为 apk（索引是 packages.adb），没有 Packages.gz，不能写给 opkg。
+repo_default='https://downloads.openwrt.org/releases/24.10.5'
+repo_tuna='https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/24.10.8'
+if grep -q "$repo_default" include/version.mk; then
+	sed -i "s|${repo_default}|${repo_tuna}|g" include/version.mk
+else
+	echo "include/version.mk 里的默认软件源已不是 ${repo_default}，请核对版本后再改" >&2
+	exit 1
+fi
+
+# 0769 把 iommus 插进 timer 中断列表，编 bcm2712 设备树会失败。上游补丁还在时再打修正。
+patch_dir="target/linux/bcm27xx/patches-6.18"
+patch_src="$(cd "$(dirname "$0")" && pwd)/patches/9999-arm64-dts-bcm2712-drop-stray-iommus.patch"
+broken="$patch_dir/0769-Revert-arm64-dts-Revert-to-upstream.patch"
+if [ -f "$broken" ] && [ -f "$patch_src" ] && grep -q $'^+\\t\\tiommus = <&iommu4>;' "$broken"; then
+	cp "$patch_src" "$patch_dir/9999-arm64-dts-bcm2712-drop-stray-iommus.patch"
+fi
+
 # lede 已内置 helloworld，已存在则跳过，避免 feeds update 报 Duplicate feed name
 grep -qE '^src-git[[:space:]]+helloworld[[:space:]]' feeds.conf.default || \
 	echo 'src-git helloworld https://github.com/fw876/helloworld.git' >> feeds.conf.default

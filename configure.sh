@@ -78,12 +78,26 @@ else
 	exit 1
 fi
 
-# 0769 把 iommus 插进 timer 中断列表，编 bcm2712 设备树会失败。上游补丁还在时再打修正。
-patch_dir="target/linux/bcm27xx/patches-6.18"
-patch_src="$(cd "$(dirname "$0")" && pwd)/patches/9999-arm64-dts-bcm2712-drop-stray-iommus.patch"
-broken="$patch_dir/0769-Revert-arm64-dts-Revert-to-upstream.patch"
-if [ -f "$broken" ] && [ -f "$patch_src" ] && grep -q $'^+\\t\\tiommus = <&iommu4>;' "$broken"; then
-	cp "$patch_src" "$patch_dir/9999-arm64-dts-bcm2712-drop-stray-iommus.patch"
+# 0769 把 iommus 插进 timer 中断列表，dtc 编 bcm2712 设备树会失败。直接改掉这处补丁。
+broken="target/linux/bcm27xx/patches-6.18/0769-Revert-arm64-dts-Revert-to-upstream.patch"
+if [ -f "$broken" ]; then
+	python3 - "$broken" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+text = path.read_text()
+bad = "+\t\tiommus = <&iommu4>;\n"
+header = "@@ -675,6 +611,7 @@"
+fixed = "@@ -675,6 +611,6 @@"
+if bad not in text:
+    print("0769 里没有错位的 iommus，跳过")
+    raise SystemExit(0)
+if text.count(bad) != 1 or header not in text:
+    sys.stderr.write("0769 内容和预期不一致，未修改\n")
+    raise SystemExit(1)
+path.write_text(text.replace(header, fixed, 1).replace(bad, "", 1))
+print("已从 0769 删除错位的 iommus")
+PY
 fi
 
 # lede 已内置 helloworld，已存在则跳过，避免 feeds update 报 Duplicate feed name

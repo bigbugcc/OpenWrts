@@ -18,12 +18,65 @@ uci commit wireless
 wifi down
 EOF
 
-# Hello World
-echo 'src-git helloworld https://github.com/fw876/helloworld' >>feeds.conf.default
+# 首次启动自动扩容 root 分区到整盘（约重启 2 次）
+mkdir -p package/base-files/files/etc/uci-defaults
+cat > package/base-files/files/etc/uci-defaults/70-rootpt-resize <<'EOF'
+if [ ! -e /etc/rootpt-resize ] \
+&& type parted > /dev/null \
+&& lock -n /var/lock/root-resize
+then
+	ROOT_BLK="$(readlink -f /sys/dev/block/"$(awk -e \
+		'$9=="/dev/root"{print $3}' /proc/self/mountinfo)")"
+	ROOT_DISK="/dev/$(basename "${ROOT_BLK%/*}")"
+	ROOT_PART="${ROOT_BLK##*[^0-9]}"
+	ROOT_DEV="/dev/$(basename "${ROOT_BLK}")"
+	parted -f -s "${ROOT_DISK}" resizepart "${ROOT_PART}" 100%
+	mount_root done
+	touch /etc/rootpt-resize
+	# 树莓派扩分区后 PARTUUID 可能变化，改用设备路径避免无法启动
+	if [ -f /boot/cmdline.txt ] && grep -q 'root=PARTUUID=' /boot/cmdline.txt; then
+		sed -i "s|root=PARTUUID=[^ ]*|root=${ROOT_DEV}|" /boot/cmdline.txt
+	fi
+	reboot
+fi
+exit 1
+EOF
+cat > package/base-files/files/etc/uci-defaults/80-rootfs-resize <<'EOF'
+if [ ! -e /etc/rootfs-resize ] \
+&& [ -e /etc/rootpt-resize ] \
+&& type losetup > /dev/null \
+&& type resize2fs > /dev/null \
+&& lock -n /var/lock/root-resize
+then
+	ROOT_BLK="$(readlink -f /sys/dev/block/"$(awk -e \
+		'$9=="/dev/root"{print $3}' /proc/self/mountinfo)")"
+	ROOT_DEV="/dev/${ROOT_BLK##*/}"
+	LOOP_DEV="$(awk -e '$5=="/overlay"{print $9}' /proc/self/mountinfo)"
+	if [ -z "${LOOP_DEV}" ]; then
+		LOOP_DEV="$(losetup -f)"
+		losetup "${LOOP_DEV}" "${ROOT_DEV}"
+	fi
+	resize2fs -f "${LOOP_DEV}"
+	mount_root done
+	touch /etc/rootfs-resize
+	reboot
+fi
+exit 1
+EOF
+grep -q '70-rootpt-resize' package/base-files/files/etc/sysupgrade.conf 2>/dev/null || \
+	echo -e '/etc/uci-defaults/70-rootpt-resize\n/etc/uci-defaults/80-rootfs-resize' \
+	>> package/base-files/files/etc/sysupgrade.conf
+
+# lede 已内置 helloworld，已存在则跳过，避免 feeds update 报 Duplicate feed name
+grep -qE '^src-git[[:space:]]+helloworld[[:space:]]' feeds.conf.default || \
+	echo 'src-git helloworld https://github.com/fw876/helloworld.git' >> feeds.conf.default
 
 # passwall
-echo "src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main" >> feeds.conf.default
-echo "src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git;main" >> feeds.conf.default
+grep -qE '^src-git[[:space:]]+passwall_packages[[:space:]]' feeds.conf.default || \
+	echo "src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main" >> feeds.conf.default
+grep -qE '^src-git[[:space:]]+passwall2[[:space:]]' feeds.conf.default || \
+	echo "src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git;main" >> feeds.conf.default
 
 # iStore
-echo "src-git istore https://github.com/linkease/istore;main" >> feeds.conf.default
+grep -qE '^src-git[[:space:]]+istore[[:space:]]' feeds.conf.default || \
+	echo "src-git istore https://github.com/linkease/istore;main" >> feeds.conf.default

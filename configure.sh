@@ -78,26 +78,12 @@ else
 	exit 1
 fi
 
-# 0769 把 iommus 插进 timer 中断列表，dtc 编 bcm2712 设备树会失败。直接改掉这处补丁。
+# 0769 把 iommus 插进 timer 中断列表。改 hunk 会让 patch 报 malformed，
+# 直接不应用这张补丁。前一张 0766 已经拿掉 hvs 上的 iommus，设备树可以编过。
 broken="target/linux/bcm27xx/patches-6.18/0769-Revert-arm64-dts-Revert-to-upstream.patch"
-if [ -f "$broken" ]; then
-	python3 - "$broken" <<'PY'
-import sys
-from pathlib import Path
-path = Path(sys.argv[1])
-text = path.read_text()
-bad = "+\t\tiommus = <&iommu4>;\n"
-header = "@@ -675,6 +611,7 @@"
-fixed = "@@ -675,6 +611,6 @@"
-if bad not in text:
-    print("0769 里没有错位的 iommus，跳过")
-    raise SystemExit(0)
-if text.count(bad) != 1 or header not in text:
-    sys.stderr.write("0769 内容和预期不一致，未修改\n")
-    raise SystemExit(1)
-path.write_text(text.replace(header, fixed, 1).replace(bad, "", 1))
-print("已从 0769 删除错位的 iommus")
-PY
+if [ -f "$broken" ] && grep -q 'iommus = <&iommu4>' "$broken"; then
+	rm -f "$broken"
+	echo "已跳过会破坏 bcm2712.dtsi 的 0769 补丁"
 fi
 
 # lede 已内置 helloworld，已存在则跳过，避免 feeds update 报 Duplicate feed name
